@@ -98,7 +98,7 @@ test("merge accepts state written before lastSeen and removed existed", () => {
   });
 });
 
-test("merge-state keeps districtShows absent until a poller seeds it", async () => {
+test("merge-state keeps districtLangShows absent until a poller seeds it", async () => {
   const { execFileSync } = await import("node:child_process");
   const { mkdtempSync, writeFileSync } = await import("node:fs");
   const { tmpdir } = await import("node:os");
@@ -119,10 +119,16 @@ test("merge-state keeps districtShows absent until a poller seeds it", async () 
     );
   const plain = { m: { district: district(["cinema:1"]) } };
   const seeded = {
-    m: { district: district(["cinema:1"]), districtShows: district(["cinema:1|2026-12-17"]) },
+    m: {
+      district: district(["cinema:1"]),
+      districtLangShows: district(["cinema:1|2026-12-17|english"]),
+    },
   };
+  const old = { m: { district: district(["cinema:1"]), districtShows: district(["cinema:1|2026-12-17"]) } };
 
-  assert.equal(merge(plain, plain).m.districtShows, undefined);
-  assert.deepEqual(merge(plain, seeded).m.districtShows.knownTheatres, ["cinema:1|2026-12-17"]);
-  assert.deepEqual(merge(seeded, plain).m.districtShows.knownTheatres, ["cinema:1|2026-12-17"]);
+  assert.equal(merge(plain, plain).m.districtLangShows, undefined);
+  assert.deepEqual(merge(plain, seeded).m.districtLangShows.knownTheatres, ["cinema:1|2026-12-17|english"]);
+  assert.deepEqual(merge(seeded, plain).m.districtLangShows.knownTheatres, ["cinema:1|2026-12-17|english"]);
+  // The old date-only show state is dropped.
+  assert.equal(merge(old, seeded).m.districtShows, undefined);
 });

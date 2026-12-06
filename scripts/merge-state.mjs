@@ -1,4 +1,4 @@
-// Merges two state.json files: knownTheatres (and districtShows) is a union, so a theatre that
+// Merges two state.json files: knownTheatres (and districtLangShows) is a union, so a theatre that
 // either writer already notified is not notified again, unless a writer
 // removed it after District stopped listing it (see src/state.js).
 // Usage: node scripts/merge-state.mjs <ours> <theirs> > merged.json
@@ -27,12 +27,15 @@ for (const [id, movie] of Object.entries(ours)) {
     district: mergeDistrictState(a, b),
   };
 
-  // districtShows uses the same rules, with one "theatre|date" key per show.
-  // It stays absent until a poller seeds it, so the seed run sends no alerts.
-  if (movie.districtShows || theirs[id]?.districtShows) {
-    merged[id].districtShows = mergeDistrictState(
-      movie.districtShows || {},
-      theirs[id]?.districtShows || {},
+  // districtLangShows uses the same rules, with one "theatre|date|language"
+  // key per show. It stays absent until a poller seeds it, so the seed run
+  // sends no alerts. The old date-only districtShows is no longer kept.
+  delete merged[id].districtShows;
+
+  if (movie.districtLangShows || theirs[id]?.districtLangShows) {
+    merged[id].districtLangShows = mergeDistrictState(
+      movie.districtLangShows || {},
+      theirs[id]?.districtLangShows || {},
     );
   }
 }

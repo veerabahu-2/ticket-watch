@@ -326,7 +326,7 @@ test("checkDistrictTheatres reads every language, which District lists as separa
   );
 });
 
-test("checkDistrictTheatres reports each theatre and date as a show", async () => {
+test("checkDistrictTheatres reports each theatre, date and language as a show", async () => {
   const url = movieConfig().district.url;
   const nextData = {
     props: {
@@ -339,7 +339,10 @@ test("checkDistrictTheatres reports each theatre and date as a show", async () =
                 arrangedSessions: [
                   {
                     data: { id: 2, name: "Cinema 2" },
-                    sessions: [{ showTime: "2026-12-17T00:30" }, { showTime: "2026-12-17T10:00" }],
+                    sessions: [
+                      { showTime: "2026-12-17T00:30", lang: "English" },
+                      { showTime: "2026-12-17T10:00", lang: "English" },
+                    ],
                   },
                 ],
               },
@@ -373,7 +376,8 @@ test("checkDistrictTheatres reports each theatre and date as a show", async () =
 
   assert.deepEqual(
     result.shows.map((show) => show.key).sort(),
-    ["cinema:1|2026-12-17", "cinema:1|2026-12-18", "cinema:2|2026-12-17"],
+    // JSON-LD events take the page language from the page sessions.
+    ["cinema:1|2026-12-17|english", "cinema:1|2026-12-18|english", "cinema:2|2026-12-17|english"],
   );
   assert.equal(result.shows.find((show) => show.theatreKey === "cinema:2").name, "Cinema 2");
 });

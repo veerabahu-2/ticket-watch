@@ -53,27 +53,35 @@ function parseJsonLdBlocks(html) {
   return blocks;
 }
 
-// A show is one theatre on one date, keyed "cinema:ID|YYYY-MM-DD", so a
-// theatre that opens a later date alerts again.
-export function showKey(theatreKey, date) {
-  return `${theatreKey}|${date}`;
+// A show is one theatre on one date in one language, keyed
+// "cinema:ID|YYYY-MM-DD|language", so a theatre that opens a later date or
+// another language alerts again.
+export function showKey(theatreKey, date, language) {
+  return `${theatreKey}|${date}|${language}`;
 }
 
-function addShow(showsByKey, theatre, startTime) {
+function normalizeLanguage(language) {
+  return String(language || "").trim().toLowerCase() || "unknown";
+}
+
+function addShow(showsByKey, theatre, startTime, language) {
   const date = String(startTime || "").slice(0, 10);
 
   if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) {
     return;
   }
 
-  const key = showKey(theatre.key, date);
+  const lang = normalizeLanguage(language);
+  const key = showKey(theatre.key, date, lang);
 
   if (!showsByKey.has(key)) {
-    showsByKey.set(key, { key, theatreKey: theatre.key, name: theatre.name, date });
+    showsByKey.set(key, { key, theatreKey: theatre.key, name: theatre.name, date, language: lang });
   }
 }
 
-function collectTheatres(blocks) {
+// JSON-LD events have no language of their own, so they take the page's
+// language (each District page shows one language).
+function collectTheatres(blocks, pageLanguage) {
   const theatresByKey = new Map();
   const showsByKey = new Map();
   let screeningEventCount = 0;
@@ -101,7 +109,7 @@ function collectTheatres(blocks) {
       });
     }
 
-    addShow(showsByKey, theatresByKey.get(key), block.startDate);
+    addShow(showsByKey, theatresByKey.get(key), block.startDate, pageLanguage);
   }
 
   return {
@@ -244,6 +252,7 @@ function parseNextData(html) {
 function collectNextDataTheatres(nextData) {
   const theatresByKey = new Map();
   const showsByKey = new Map();
+  const languages = new Set();
   const movieSessions = nextData?.props?.pageProps?.data?.serverState?.movieSessions || {};
 
   for (const entity of Object.values(movieSessions)) {
@@ -261,12 +270,19 @@ function collectNextDataTheatres(nextData) {
       }
 
       for (const session of cinema.sessions) {
-        addShow(showsByKey, theatresByKey.get(key), session?.showTime);
+        const language = session?.lang || entity?.meta?.movieLanguage;
+        languages.add(normalizeLanguage(language));
+        addShow(showsByKey, theatresByKey.get(key), session?.showTime, language);
       }
     }
   }
 
-  return { theatres: [...theatresByKey.values()], shows: [...showsByKey.values()] };
+  return {
+    theatres: [...theatresByKey.values()],
+    shows: [...showsByKey.values()],
+    // The page language, when all its sessions share one.
+    language: languages.size === 1 ? [...languages][0] : undefined,
+  };
 }
 
 function collectNextDataDates(nextData) {
@@ -465,7 +481,7 @@ async function checkShowtimesPage(url) {
     };
   }
 
-  const { screeningEventCount, theatres, shows } = collectTheatres(blocks);
+  const { screeningEventCount, theatres, shows } = collectTheatres(blocks, page.nextData.language);
 
   for (const theatre of page.nextData.theatres) {
     if (!theatres.some((known) => known.key === theatre.key)) {

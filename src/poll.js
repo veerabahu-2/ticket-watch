@@ -123,9 +123,15 @@ async function handleOkDistrictResult(config, movieConfig, movieState, result) {
   const newShows = handleDistrictShows(config, movieState, result);
 
   // One alert per theatre: a new theatre, or new dates at a known theatre.
-  // With alertDates set, only new shows on those dates alert (text and call);
-  // other new theatres and dates are still learned, so they stay silent.
+  // With alertDates or alertLanguages set, only new shows on those dates and
+  // in those languages alert (text and call); other new theatres, dates and
+  // languages are still learned, so they stay silent. A show with an unknown
+  // language still alerts, so a missing language cannot hide an opening.
   const alertDates = movieConfig.alertDates?.length ? new Set(movieConfig.alertDates) : null;
+  const alertLanguages = movieConfig.alertLanguages?.length
+    ? new Set(movieConfig.alertLanguages.map((language) => language.toLowerCase()))
+    : null;
+  const filtered = Boolean(alertDates || alertLanguages);
   const newTheatreKeys = new Set(newTheatres.map((theatre) => theatre.key));
   const alerts = new Map();
 
@@ -134,13 +140,17 @@ async function handleOkDistrictResult(config, movieConfig, movieState, result) {
     // cannot hide an opening.
     const hasShows = (result.shows || []).some((show) => show.theatreKey === theatre.key);
 
-    if (!alertDates || !hasShows) {
+    if (!filtered || !hasShows) {
       alerts.set(theatre.key, { name: theatre.name, isNewTheatre: true, dates: [] });
     }
   }
 
   for (const show of newShows) {
     if (alertDates && !alertDates.has(show.date)) {
+      continue;
+    }
+
+    if (alertLanguages && show.language !== "unknown" && !alertLanguages.has(show.language)) {
       continue;
     }
 
@@ -152,7 +162,11 @@ async function handleOkDistrictResult(config, movieConfig, movieState, result) {
       });
     }
 
-    alerts.get(show.theatreKey).dates.push(show.date);
+    const alert = alerts.get(show.theatreKey);
+
+    if (!alert.dates.includes(show.date)) {
+      alert.dates.push(show.date);
+    }
   }
 
   movieState.district.knownTheatres.push(
@@ -203,19 +217,23 @@ function handleDistrictShows(config, movieState, result) {
 
   // The first run with show tracking learns the open dates without alerts,
   // because those theatres were already alerted.
-  if (!movieState.districtShows) {
-    movieState.districtShows = {
+  // Show keys gained a language in districtLangShows; the old date-only
+  // districtShows is dropped, and the first run with languages seeds silently.
+  delete movieState.districtShows;
+
+  if (!movieState.districtLangShows) {
+    movieState.districtLangShows = {
       knownTheatres: shows.map((show) => show.key),
       unknownStreak: 0,
       brokenAlertSent: false,
     };
-    recordSeenTheatres(movieState.districtShows, showResult, new Date(), 0);
+    recordSeenTheatres(movieState.districtLangShows, showResult, new Date(), 0);
     console.log(`Learned ${shows.length} open show date(s) without alerts`);
     return [];
   }
 
   const removedKeys = recordSeenTheatres(
-    movieState.districtShows,
+    movieState.districtLangShows,
     showResult,
     new Date(),
     config.removeAfterMinutes ?? DEFAULT_REMOVE_AFTER_MINUTES,
@@ -225,9 +243,9 @@ function handleDistrictShows(config, movieState, result) {
     console.log(`Forgot show date(s) no longer listed: ${removedKeys.join(", ")}`);
   }
 
-  const known = new Set(movieState.districtShows.knownTheatres);
+  const known = new Set(movieState.districtLangShows.knownTheatres);
   const newShows = shows.filter((show) => !known.has(show.key));
-  movieState.districtShows.knownTheatres.push(...newShows.map((show) => show.key));
+  movieState.districtLangShows.knownTheatres.push(...newShows.map((show) => show.key));
 
   return newShows;
 }
@@ -264,7 +282,7 @@ async function run() {
     }
 
     console.log(
-      `[${new Date().toISOString()}] ${movieConfig.id} district=${result.status} newTheatres=${newTheatreCount} newShows=${newShowCount} knownTheatres=${movieState.district.knownTheatres.length} knownShows=${movieState.districtShows?.knownTheatres.length ?? 0} reason=${result.reason}`,
+      `[${new Date().toISOString()}] ${movieConfig.id} district=${result.status} newTheatres=${newTheatreCount} newShows=${newShowCount} knownTheatres=${movieState.district.knownTheatres.length} knownShows=${movieState.districtLangShows?.knownTheatres.length ?? 0} reason=${result.reason}`,
     );
   }
 
